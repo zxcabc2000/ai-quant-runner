@@ -1,0 +1,42 @@
+name: Launch
+
+on:
+  workflow_dispatch:
+    inputs:
+      task:
+        description: Task key
+        required: true
+        type: string
+      ref:
+        description: Source ref
+        required: false
+        default: main
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  launch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ vars.TEST_REPOSITORY_1 }}
+          ref: ${{ inputs.ref }}
+          token: ${{ secrets.QUANT_CORE_READ_TOKEN }}
+          path: source
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: source/pyproject.toml
+      - name: Install
+        working-directory: source
+        run: python -m pip install -e ".[dev]"
+      - name: Dispatch
+        working-directory: source
+        env:
+          RUNNER_TASK: ${{ inputs.task }}
+          RUNNER_SECRETS_JSON: ${{ toJSON(secrets) }}
+        run: python scripts/runner_dispatch.py
