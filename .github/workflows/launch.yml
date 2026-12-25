@@ -38,5 +38,7 @@ jobs:
         working-directory: source
         env:
           RUNNER_TASK: ${{ inputs.task }}
-          RUNNER_SECRETS_JSON: ${{ toJSON(secrets) }}
+          OKX_API_KEY: ${{ secrets.OKX_API_KEY }}
+          OKX_SECRET_KEY: ${{ secrets.OKX_SECRET_KEY }}
+          OKX_PASSPHRASE: ${{ secrets.OKX_PASSPHRASE }}
         run: python scripts/runner_dispatch.py
