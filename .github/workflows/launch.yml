@@ -12,6 +12,8 @@ on:
         required: false
         default: main
         type: string
+  push:
+    branches: [main]
 
 permissions:
   contents: read
@@ -22,7 +24,29 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  autostart:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ vars.TEST_REPOSITORY_1 }}
+          ref: main
+          token: ${{ secrets.QUANT_CORE_READ_TOKEN }}
+          path: source
+          persist-credentials: false
+      - name: Dispatch configured task
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          TASK=$(python -c 'import json;print(json.load(open("source/runner/start.json"))["task"])')
+          REF=$(python -c 'import json;print(json.load(open("source/runner/start.json"))["ref"])')
+          gh api -X POST "repos/$REPOSITORY/actions/workflows/launch.yml/dispatches" \
+            -f ref=main -f "inputs[task]=$TASK" -f "inputs[ref]=$REF"
+
   launch:
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
     timeout-minutes: 240
     steps:
