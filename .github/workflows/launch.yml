@@ -2,6 +2,8 @@ name: Launch
 
 # Public launcher only; dispatches whitelisted core tasks.
 
+# Trigger: resume standard-execution Demo trial.
+
 on:
   workflow_dispatch:
     inputs:
