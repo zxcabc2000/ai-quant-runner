@@ -2,7 +2,7 @@ name: Launch
 
 # Public launcher only; dispatches whitelisted core tasks.
 
-# Trigger: read-only OKX Demo leverage diagnostics.
+# Trigger: extend the running standard-execution Demo trial to seven days.
 
 on:
   workflow_dispatch:
