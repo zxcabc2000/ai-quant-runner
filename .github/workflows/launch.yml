@@ -1,6 +1,6 @@
 name: Launch
 
-# Public launcher only; task configuration lives in the private core repo.
+# Public launcher only; dispatches whitelisted core tasks.
 
 on:
   workflow_dispatch:
