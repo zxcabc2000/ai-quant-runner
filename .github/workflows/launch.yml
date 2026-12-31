@@ -2,7 +2,7 @@ name: Launch
 
 # Public launcher only; dispatches whitelisted core tasks.
 
-# Trigger: extend the running standard-execution Demo trial to seven days.
+# Trigger: continue the seven-day standard-execution Demo trial with OOS-validated legs.
 
 on:
   workflow_dispatch:
