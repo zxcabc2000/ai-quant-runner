@@ -1,6 +1,7 @@
 name: Launch
 
 # Public launcher only; dispatches whitelisted core tasks.
+# (resume trigger: restart chained Demo trial after a stalled segment)
 
 # Trigger: continue the seven-day standard-execution Demo trial with OOS-validated legs.
 
