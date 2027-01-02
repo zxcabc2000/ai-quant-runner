@@ -1,0 +1,125 @@
+name: Trial watchdog
+
+# Cloud-side safety net for the bounded Demo segment chain:
+# every 20 minutes, check the private core state; only if the trial is still
+# "running" and its last state writeback is older than STALE_MINUTES, dispatch
+# one more bounded segment (same whitelisted task/ref as the normal chain).
+on:
+  schedule:
+    - cron: "*/20 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: write
+
+concurrency:
+  group: trial-watchdog
+  cancel-in-progress: false
+
+jobs:
+  watchdog:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check trial chain and re-dispatch if stalled
+        env:
+          CORE_REPO: ${{ vars.TEST_REPOSITORY_1 }}
+          RUNNER_REPO: ${{ github.repository }}
+          CORE_TOKEN: ${{ secrets.QUANT_CORE_READ_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+          TRIAL_REF: feature/unified-domain-and-validation
+          TRIAL_TASK: demo-autopilot-trial
+          STALE_MINUTES: "80"
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import sys
+          import urllib.parse
+          import urllib.request
+          from datetime import datetime, timezone
+
+          API = "https://api.github.com"
+          CORE = os.environ["CORE_REPO"]
+          RUNNER = os.environ["RUNNER_REPO"]
+          CORE_TOKEN = os.environ["CORE_TOKEN"]
+          GH_TOKEN = os.environ["GH_TOKEN"]
+          BRANCH = os.environ.get("TRIAL_REF", "feature/unified-domain-and-validation")
+          TASK = os.environ.get("TRIAL_TASK", "demo-autopilot-trial")
+          STALE_MINUTES = float(os.environ.get("STALE_MINUTES", "80"))
+
+
+          def api(url, token, method="GET", accept="application/vnd.github+json", payload=None):
+              headers = {
+                  "Authorization": "Bearer " + token,
+                  "Accept": accept,
+                  "X-GitHub-Api-Version": "2022-11-28",
+              }
+              data = None
+              if payload is not None:
+                  data = json.dumps(payload).encode("utf-8")
+                  headers["Content-Type"] = "application/json"
+              req = urllib.request.Request(url, data=data, headers=headers, method=method)
+              with urllib.request.urlopen(req, timeout=30) as resp:
+                  return resp.status, resp.read().decode("utf-8")
+
+
+          def main():
+              if not CORE or not CORE_TOKEN or not GH_TOKEN:
+                  print("watchdog: missing repo or token configuration", file=sys.stderr)
+                  return 2
+              ref = urllib.parse.quote(BRANCH, safe="")
+              url = f"{API}/repos/{CORE}/contents/data/demo_autopilot_state.json?ref={ref}"
+              _, body = api(url, CORE_TOKEN, accept="application/vnd.github.raw")
+              state = json.loads(body)
+              status = state.get("status")
+              if status != "running":
+                  print(f"watchdog: trial status={status!r}; nothing to do")
+                  return 0
+
+              commits_url = (
+                  f"{API}/repos/{CORE}/commits?path=data/demo_autopilot_state.json"
+                  f"&sha={ref}&per_page=1"
+              )
+              _, body = api(commits_url, CORE_TOKEN)
+              commits = json.loads(body)
+              if not commits:
+                  print("watchdog: no state writeback commit found", file=sys.stderr)
+                  return 2
+              raw_ts = commits[0]["commit"]["committer"]["date"]
+              last = datetime.fromisoformat(raw_ts.replace("Z", "+00:00"))
+              age_min = (datetime.now(timezone.utc) - last).total_seconds() / 60.0
+              if age_min <= STALE_MINUTES:
+                  print(f"watchdog: chain healthy, last writeback {age_min:.1f} min ago")
+                  return 0
+
+              runs_url = (
+                  f"{API}/repos/{RUNNER}/actions/workflows/launch.yml/runs?per_page=30"
+              )
+              _, body = api(runs_url, GH_TOKEN)
+              runs = json.loads(body).get("workflow_runs", [])
+              active = [
+                  run
+                  for run in runs
+                  if run.get("status")
+                  in ("in_progress", "queued", "waiting", "requested", "pending")
+              ]
+              if active:
+                  print(
+                      f"watchdog: stale {age_min:.1f} min but {len(active)} launch run(s) active; skip"
+                  )
+                  return 0
+
+              dispatch_url = f"{API}/repos/{RUNNER}/actions/workflows/launch.yml/dispatches"
+              payload = {"ref": "main", "inputs": {"task": TASK, "ref": BRANCH}}
+              code, _ = api(dispatch_url, GH_TOKEN, method="POST", payload=payload)
+              print(
+                  f"watchdog: stale {age_min:.1f} min -> dispatched {TASK} on {BRANCH} (HTTP {code})"
+              )
+              return 0
+
+
+          if __name__ == "__main__":
+              sys.exit(main())
+          PY
